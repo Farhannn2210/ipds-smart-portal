@@ -49,6 +49,14 @@ document.addEventListener("DOMContentLoaded", () => {
       .ipds-menu-item-del:hover {
         background-color: #fef2f2 !important;
       }
+      .ipds-profile-btn {
+        cursor: pointer !important;
+        transition: transform 0.15s ease, box-shadow 0.15s ease !important;
+      }
+      .ipds-profile-btn:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 4px 12px rgba(29, 78, 216, 0.25) !important;
+      }
     `;
     document.head.appendChild(styleEl);
   }
@@ -131,8 +139,17 @@ document.addEventListener("DOMContentLoaded", () => {
       return cleaned || "Tim IPDS";
     }
 
+    function isAdminUnlocked() {
+      return sessionStorage.getItem(ADMIN_PIN_STORAGE) === "true";
+    }
+
     function getAdminPin() {
       return sessionStorage.getItem(ADMIN_PIN_VALUE) || "ipds2026";
+    }
+
+    function closeProfileDropdown() {
+      const profMenu = document.getElementById("ipds-profile-dropdown");
+      if (profMenu) profMenu.style.display = "none";
     }
 
     function closeAllCardMenus() {
@@ -141,8 +158,13 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     }
 
-    document.addEventListener("click", () => {
+    function closeAllFloatingMenus() {
       closeAllCardMenus();
+      closeProfileDropdown();
+    }
+
+    document.addEventListener("click", () => {
+      closeAllFloatingMenus();
     });
 
     document.addEventListener("keydown", (e) => {
@@ -151,7 +173,7 @@ document.addEventListener("DOMContentLoaded", () => {
         searchInput.focus();
       }
       if (e.key === "Escape") {
-        closeAllCardMenus();
+        closeAllFloatingMenus();
         const modalEl = document.getElementById("ipds-admin-modal");
         if (modalEl) modalEl.style.display = "none";
       }
@@ -308,7 +330,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function renderFilteredGrids() {
       const q = (searchInput?.value || "").toLowerCase().trim();
-      const isAdmin = sessionStorage.getItem(ADMIN_PIN_STORAGE) === "true";
+      const isAdmin = isAdminUnlocked();
 
       const filtered = allLinksCache.filter((item) => {
         const text = `${item.judul} ${item.deskripsi} ${item.category_name} ${item.pic} ${item.badge_info}`.toLowerCase();
@@ -403,7 +425,7 @@ document.addEventListener("DOMContentLoaded", () => {
           const id = btn.getAttribute("data-menu-toggle");
           const targetMenu = document.getElementById(`ipds-menu-${id}`);
           const isCurrentlyOpen = targetMenu && targetMenu.style.display === "flex";
-          closeAllCardMenus();
+          closeAllFloatingMenus();
           if (targetMenu && !isCurrentlyOpen) {
             targetMenu.style.display = "flex";
           }
@@ -420,7 +442,7 @@ document.addEventListener("DOMContentLoaded", () => {
         btn.onclick = (e) => {
           e.preventDefault();
           e.stopPropagation();
-          closeAllCardMenus();
+          closeAllFloatingMenus();
           const id = Number(btn.getAttribute("data-edit-id"));
           const targetItem = allLinksCache.find((x) => Number(x.id) === id);
           if (!targetItem) return;
@@ -433,7 +455,7 @@ document.addEventListener("DOMContentLoaded", () => {
         btn.onclick = async (e) => {
           e.preventDefault();
           e.stopPropagation();
-          closeAllCardMenus();
+          closeAllFloatingMenus();
           const id = btn.getAttribute("data-del-id");
           const targetItem = allLinksCache.find((x) => String(x.id) === String(id));
           const namaLink = targetItem ? `"${targetItem.judul}"` : "tautan ini";
@@ -462,6 +484,17 @@ document.addEventListener("DOMContentLoaded", () => {
     const adminBtn = Array.from(document.querySelectorAll("button, a")).find((el) =>
       el.textContent.includes("Admin Login")
     );
+    const originalAdminBtnHtml = adminBtn ? adminBtn.innerHTML : "Admin Login";
+
+    // Temukan tombol ikon profil bulat biru di pojok kanan atas (sebelah kanan adminBtn)
+    const profileBtn =
+      (adminBtn && adminBtn.nextElementSibling) ||
+      (headerEl &&
+        Array.from(headerEl.querySelectorAll("button, a, div")).find((el) => {
+          if (el === adminBtn || el.contains(adminBtn)) return false;
+          const txt = el.textContent.trim();
+          return txt === "person" || txt === "account_circle" || el.className.includes("rounded-full");
+        }));
 
     const modalHtml = `
       <div id="ipds-admin-modal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.6);z-index:9999;align-items:center;justify-content:center;padding:16px;">
@@ -511,6 +544,17 @@ document.addEventListener("DOMContentLoaded", () => {
         .join("");
     }
 
+    function openPinLoginModal() {
+      editingLinkId = null;
+      const pinInputEl = document.getElementById("ipds-pin-input");
+      if (pinInputEl) pinInputEl.value = "";
+      modalTitle.textContent = "Login Admin IPDS";
+      pinSection.style.display = "block";
+      addForm.style.display = "none";
+      modal.style.display = "flex";
+      setTimeout(() => pinInputEl && pinInputEl.focus(), 50);
+    }
+
     function openAddLinkModal() {
       editingLinkId = null;
       addForm.reset();
@@ -539,24 +583,161 @@ document.addEventListener("DOMContentLoaded", () => {
       modal.style.display = "flex";
     }
 
-    function updateAdminBtn() {
-      if (adminBtn && sessionStorage.getItem(ADMIN_PIN_STORAGE) === "true") {
-        adminBtn.innerHTML = "+ Tambah Link IPDS";
+    function lockAdminSession() {
+      sessionStorage.removeItem(ADMIN_PIN_STORAGE);
+      sessionStorage.removeItem(ADMIN_PIN_VALUE);
+      editingLinkId = null;
+      modal.style.display = "none";
+      closeAllFloatingMenus();
+      syncAdminUiState();
+      renderFilteredGrids();
+    }
+
+    // Inisialisasi Dropdown Menu pada Ikon Profil Pojok Kanan Atas
+    function setupProfileDropdown() {
+      if (!profileBtn) return;
+      profileBtn.classList.add("ipds-profile-btn");
+      profileBtn.style.position = "relative";
+      profileBtn.setAttribute("title", "Profil & Akses Admin IPDS");
+
+      // Buat wrapper relatif agar dropdown tetap rapi di bawah ikon profil
+      const wrapper = document.createElement("div");
+      wrapper.style.position = "relative";
+      wrapper.style.display = "inline-flex";
+      wrapper.style.alignItems = "center";
+
+      profileBtn.parentNode.insertBefore(wrapper, profileBtn);
+      wrapper.appendChild(profileBtn);
+
+      // Titik indikator hijau saat mode Admin aktif
+      const statusDot = document.createElement("span");
+      statusDot.id = "ipds-profile-status-dot";
+      statusDot.style.cssText =
+        "display:none;position:absolute;bottom:-1px;right:-1px;width:11px;height:11px;border-radius:50%;background:#10b981;border:2px solid #ffffff;box-shadow:0 1px 3px rgba(0,0,0,0.2);pointer-events:none;";
+      profileBtn.appendChild(statusDot);
+
+      const dropdown = document.createElement("div");
+      dropdown.id = "ipds-profile-dropdown";
+      dropdown.style.cssText =
+        "display:none;position:absolute;top:calc(100% + 10px);right:0;z-index:80;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;box-shadow:0 14px 32px rgba(15,23,42,0.16);min-width:225px;padding:8px;flex-direction:column;gap:4px;";
+      wrapper.appendChild(dropdown);
+
+      dropdown.addEventListener("click", (e) => e.stopPropagation());
+
+      profileBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const isOpen = dropdown.style.display === "flex";
+        closeAllFloatingMenus();
+        if (!isOpen) {
+          renderProfileDropdownContent();
+          dropdown.style.display = "flex";
+        }
+      });
+    }
+
+    function renderProfileDropdownContent() {
+      const dropdown = document.getElementById("ipds-profile-dropdown");
+      if (!dropdown) return;
+      const isAdmin = isAdminUnlocked();
+
+      if (isAdmin) {
+        dropdown.innerHTML = `
+          <div style="padding:8px 10px;border-bottom:1px solid #f1f5f9;margin-bottom:2px;">
+            <div style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:#0f172a;">
+              <span style="width:7px;height:7px;border-radius:50%;background:#10b981;display:inline-block;"></span>
+              <span>Admin IPDS Aktif</span>
+            </div>
+            <div style="font-size:11px;color:#64748b;margin-top:2px;">Akses Tambah, Edit &amp; Hapus terbuka</div>
+          </div>
+          <button
+            type="button"
+            id="ipds-prof-add-btn"
+            class="ipds-menu-item-edit"
+            style="width:100%;display:flex;align-items:center;gap:8px;padding:8px 10px;border:none;background:transparent;border-radius:8px;font-size:12.5px;font-weight:600;color:#1d4ed8;cursor:pointer;text-align:left;"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1d4ed8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span>Tambah Tautan Baru</span>
+          </button>
+          <button
+            type="button"
+            id="ipds-prof-logout-btn"
+            class="ipds-menu-item-del"
+            style="width:100%;display:flex;align-items:center;gap:8px;padding:8px 10px;border:none;background:transparent;border-radius:8px;font-size:12.5px;font-weight:600;color:#dc2626;cursor:pointer;text-align:left;"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+              <polyline points="16 17 21 12 16 7"></polyline>
+              <line x1="21" y1="12" x2="9" y2="12"></line>
+            </svg>
+            <span>Kunci Akses / Logout Admin</span>
+          </button>
+        `;
+
+        document.getElementById("ipds-prof-add-btn").onclick = () => {
+          closeProfileDropdown();
+          openAddLinkModal();
+        };
+
+        document.getElementById("ipds-prof-logout-btn").onclick = () => {
+          lockAdminSession();
+        };
+      } else {
+        dropdown.innerHTML = `
+          <div style="padding:8px 10px;border-bottom:1px solid #f1f5f9;margin-bottom:2px;">
+            <div style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:#0f172a;">
+              <span style="width:7px;height:7px;border-radius:50%;background:#94a3b8;display:inline-block;"></span>
+              <span>Mode Pengunjung</span>
+            </div>
+            <div style="font-size:11px;color:#64748b;margin-top:2px;">Akses baca saja (Read-Only)</div>
+          </div>
+          <button
+            type="button"
+            id="ipds-prof-login-btn"
+            class="ipds-menu-item-edit"
+            style="width:100%;display:flex;align-items:center;gap:8px;padding:8px 10px;border:none;background:transparent;border-radius:8px;font-size:12.5px;font-weight:600;color:#1d4ed8;cursor:pointer;text-align:left;"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1d4ed8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+            <span>Login Admin IPDS</span>
+          </button>
+        `;
+
+        document.getElementById("ipds-prof-login-btn").onclick = () => {
+          closeProfileDropdown();
+          openPinLoginModal();
+        };
       }
     }
-    updateAdminBtn();
+
+    function syncAdminUiState() {
+      const isAdmin = isAdminUnlocked();
+      if (adminBtn) {
+        adminBtn.innerHTML = isAdmin ? "+ Tambah Link IPDS" : originalAdminBtnHtml;
+      }
+      const statusDot = document.getElementById("ipds-profile-status-dot");
+      if (statusDot) {
+        statusDot.style.display = isAdmin ? "block" : "none";
+      }
+      renderProfileDropdownContent();
+    }
+
+    setupProfileDropdown();
+    syncAdminUiState();
 
     if (adminBtn) {
       adminBtn.addEventListener("click", (e) => {
         e.preventDefault();
-        if (sessionStorage.getItem(ADMIN_PIN_STORAGE) === "true") {
+        closeAllFloatingMenus();
+        if (isAdminUnlocked()) {
           openAddLinkModal();
         } else {
-          editingLinkId = null;
-          modalTitle.textContent = "Login Admin IPDS";
-          pinSection.style.display = "block";
-          addForm.style.display = "none";
-          modal.style.display = "flex";
+          openPinLoginModal();
         }
       });
     }
@@ -571,7 +752,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (enteredPin === "ipds2026") {
         sessionStorage.setItem(ADMIN_PIN_STORAGE, "true");
         sessionStorage.setItem(ADMIN_PIN_VALUE, enteredPin);
-        updateAdminBtn();
+        syncAdminUiState();
         openAddLinkModal();
         renderFilteredGrids();
       } else {
