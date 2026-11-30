@@ -1,6 +1,7 @@
 document.addEventListener("DOMContentLoaded", () => {
   const path = window.location.pathname;
   const ADMIN_PIN_STORAGE = "ipds_admin_unlocked";
+  const ADMIN_PIN_VALUE = "ipds_admin_pin";
 
   // ==========================================================
   // 0. PENYERAGAMAN FONT TANPA MERUSAK IKON MATERIAL SYMBOLS
@@ -37,6 +38,17 @@ document.addEventListener("DOMContentLoaded", () => {
         display: inline-block;
         animation: ipdsSpin 0.7s linear infinite;
       }
+      .ipds-kebab-btn:hover {
+        background-color: #f1f5f9 !important;
+        color: #0f172a !important;
+        border-color: #cbd5e1 !important;
+      }
+      .ipds-menu-item-edit:hover {
+        background-color: #f8fafc !important;
+      }
+      .ipds-menu-item-del:hover {
+        background-color: #fef2f2 !important;
+      }
     `;
     document.head.appendChild(styleEl);
   }
@@ -54,7 +66,6 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   document.querySelectorAll("a, button").forEach((el) => {
-    // Bersihkan ikon teks jika ikut terbaca saat cek label
     const clone = el.cloneNode(true);
     clone.querySelectorAll(".material-symbols-outlined, .material-icons").forEach((ic) => ic.remove());
     const label = clone.textContent.replace(/\s+/g, " ").trim();
@@ -101,11 +112,48 @@ document.addEventListener("DOMContentLoaded", () => {
     const searchInput = document.querySelector('input[type="text"], input[type="search"]');
     let activeCategory = "Semua Tautan";
     let allLinksCache = [];
+    let categoriesCache = [];
+    let editingLinkId = null;
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function formatPicText(rawPic) {
+      const cleaned = String(rawPic || "Tim IPDS")
+        .replace(/^pic\s*:\s*/i, "")
+        .trim();
+      return cleaned || "Tim IPDS";
+    }
+
+    function getAdminPin() {
+      return sessionStorage.getItem(ADMIN_PIN_VALUE) || "ipds2026";
+    }
+
+    function closeAllCardMenus() {
+      document.querySelectorAll(".ipds-card-dropdown").forEach((menu) => {
+        menu.style.display = "none";
+      });
+    }
+
+    document.addEventListener("click", () => {
+      closeAllCardMenus();
+    });
 
     document.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && searchInput) {
         e.preventDefault();
         searchInput.focus();
+      }
+      if (e.key === "Escape") {
+        closeAllCardMenus();
+        const modalEl = document.getElementById("ipds-admin-modal");
+        if (modalEl) modalEl.style.display = "none";
       }
     });
 
@@ -127,6 +175,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const pinnedGrid = findCardGridForSection("Tersemat & Prioritas Pekan Ini");
     const directoryGrid = findCardGridForSection("Direktori Tautan & Dokumen Operasional IPDS");
+
+    function updateDirectoryCountBadge(count) {
+      const badgeEl = Array.from(document.querySelectorAll("span")).find((s) =>
+        /Tautan Sering Diakses|Tautan Tersedia/i.test(s.textContent)
+      );
+      if (badgeEl) {
+        badgeEl.textContent = `${count} Tautan Tersedia`;
+      }
+    }
 
     function updateCategoryButtons() {
       const categoryNames = [
@@ -183,12 +240,78 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     }
 
+    function renderAdminKebabMenu(itemId) {
+      return `
+        <div style="position:relative;flex-shrink:0;">
+          <button
+            type="button"
+            class="ipds-kebab-btn"
+            data-menu-toggle="${itemId}"
+            title="Opsi Admin (Edit / Hapus)"
+            style="width:28px;height:28px;border-radius:8px;border:1px solid transparent;background:transparent;color:#475569;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:all 0.15s;"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <circle cx="12" cy="5" r="2"></circle>
+              <circle cx="12" cy="12" r="2"></circle>
+              <circle cx="12" cy="19" r="2"></circle>
+            </svg>
+          </button>
+          <div
+            id="ipds-menu-${itemId}"
+            class="ipds-card-dropdown"
+            style="display:none;position:absolute;top:32px;right:0;z-index:60;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 12px 28px rgba(15,23,42,0.14);min-width:152px;padding:6px;flex-direction:column;gap:2px;"
+          >
+            <button
+              type="button"
+              class="ipds-menu-item-edit"
+              data-edit-id="${itemId}"
+              style="width:100%;display:flex;align-items:center;gap:8px;padding:8px 10px;border:none;background:transparent;border-radius:8px;font-size:12.5px;font-weight:600;color:#0f172a;cursor:pointer;text-align:left;"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1d4ed8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+              </svg>
+              <span>Edit Tautan</span>
+            </button>
+            <button
+              type="button"
+              class="ipds-menu-item-del"
+              data-del-id="${itemId}"
+              style="width:100%;display:flex;align-items:center;gap:8px;padding:8px 10px;border:none;background:transparent;border-radius:8px;font-size:12.5px;font-weight:600;color:#dc2626;cursor:pointer;text-align:left;"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="3 6 5 6 21 6"></polyline>
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                <path d="M10 11v6"></path>
+                <path d="M14 11v6"></path>
+                <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+              </svg>
+              <span>Hapus Tautan</span>
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderPicPill(picText) {
+      const clean = escapeHtml(formatPicText(picText));
+      return `
+        <span
+          title="PIC: ${clean}"
+          style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#475569;background:#f8fafc;border:1px solid #e2e8f0;padding:3px 9px;border-radius:999px;max-width:175px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"
+        >
+          <span style="width:6px;height:6px;border-radius:50%;background:#3b82f6;flex-shrink:0;"></span>
+          <span style="overflow:hidden;text-overflow:ellipsis;">PIC: ${clean}</span>
+        </span>
+      `;
+    }
+
     function renderFilteredGrids() {
       const q = (searchInput?.value || "").toLowerCase().trim();
       const isAdmin = sessionStorage.getItem(ADMIN_PIN_STORAGE) === "true";
 
       const filtered = allLinksCache.filter((item) => {
-        const text = `${item.judul} ${item.deskripsi} ${item.category_name} ${item.pic}`.toLowerCase();
+        const text = `${item.judul} ${item.deskripsi} ${item.category_name} ${item.pic} ${item.badge_info}`.toLowerCase();
         const matchSearch = !q || text.includes(q);
         const matchCat =
           activeCategory === "Semua Tautan" ||
@@ -199,33 +322,33 @@ document.addEventListener("DOMContentLoaded", () => {
       const pinnedItems = filtered.filter((i) => i.is_pinned);
       const regularItems = filtered.filter((i) => !i.is_pinned);
 
+      updateDirectoryCountBadge(regularItems.length);
+
       if (pinnedGrid) {
         pinnedGrid.innerHTML = pinnedItems.length
           ? pinnedItems
               .map(
                 (item) => `
-              <div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:22px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 2px 6px rgba(15,23,42,0.03);">
+              <div style="position:relative;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:22px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 2px 6px rgba(15,23,42,0.03);">
                 <div>
-                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-                    <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#1d4ed8;background:#eff6ff;padding:4px 10px;border-radius:6px;">${item.category_name || "Prioritas"}</span>
-                    <span style="font-size:11px;color:#64748b;">PIC: ${item.pic || "Tim IPDS"}</span>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px;">
+                    <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#1d4ed8;background:#eff6ff;padding:4px 10px;border-radius:6px;white-space:nowrap;">${escapeHtml(item.category_name || "Prioritas")}</span>
+                    <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+                      ${renderPicPill(item.pic)}
+                      ${isAdmin ? renderAdminKebabMenu(item.id) : ""}
+                    </div>
                   </div>
-                  <h3 style="font-size:17px;font-weight:700;color:#0f172a;margin:0 0 8px;line-height:1.35;">${item.judul}</h3>
-                  <p style="font-size:13px;color:#475569;margin:0 0 16px;line-height:1.55;">${item.deskripsi || ""}</p>
+                  <h3 style="font-size:17px;font-weight:700;color:#0f172a;margin:0 0 8px;line-height:1.35;">${escapeHtml(item.judul)}</h3>
+                  <p style="font-size:13px;color:#475569;margin:0 0 16px;line-height:1.55;">${escapeHtml(item.deskripsi || "")}</p>
                 </div>
                 <div>
                   <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;font-size:12px;">
                     <span style="color:#059669;font-weight:600;">&#9679; Terhubung Supabase</span>
-                    <span style="color:#334155;font-weight:600;">${item.badge_info || "Aktif"}</span>
+                    <span style="color:#334155;font-weight:600;">${escapeHtml(item.badge_info || "Aktif")}</span>
                   </div>
                   <div style="display:flex;gap:8px;align-items:center;">
-                    <a href="${item.url}" target="_blank" rel="noopener noreferrer" style="flex:1;text-align:center;background:#1d4ed8;color:#fff;text-decoration:none;padding:10px 14px;border-radius:10px;font-size:13px;font-weight:600;">Buka Tautan &#8599;</a>
-                    <button type="button" data-copy-url="${item.url}" style="background:#f8fafc;border:1px solid #cbd5e1;color:#334155;padding:10px 12px;border-radius:10px;cursor:pointer;font-size:13px;" title="Salin URL">&#128203;</button>
-                    ${
-                      isAdmin
-                        ? `<button type="button" data-del-id="${item.id}" style="background:#fef2f2;color:#dc2626;border:1px solid #fecaca;padding:10px 12px;border-radius:10px;cursor:pointer;font-size:12px;font-weight:600;">Hapus</button>`
-                        : ""
-                    }
+                    <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" style="flex:1;text-align:center;background:#1d4ed8;color:#fff;text-decoration:none;padding:10px 14px;border-radius:10px;font-size:13px;font-weight:600;">Buka Tautan &#8599;</a>
+                    <button type="button" data-copy-url="${escapeHtml(item.url)}" style="background:#f8fafc;border:1px solid #cbd5e1;color:#334155;padding:10px 12px;border-radius:10px;cursor:pointer;font-size:13px;" title="Salin URL">&#128203;</button>
                   </div>
                 </div>
               </div>`
@@ -239,23 +362,22 @@ document.addEventListener("DOMContentLoaded", () => {
           ? regularItems
               .map(
                 (item) => `
-              <div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:20px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 1px 4px rgba(15,23,42,0.03);">
+              <div style="position:relative;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:20px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 1px 4px rgba(15,23,42,0.03);">
                 <div>
-                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-                    <span style="font-size:11px;font-weight:600;color:#475569;background:#f1f5f9;padding:4px 10px;border-radius:6px;">${item.category_name || "Direktori"}</span>
-                    <span style="font-size:11px;color:#64748b;">${item.badge_info || item.pic || "Web Internal"}</span>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
+                    <span style="font-size:11px;font-weight:600;color:#475569;background:#f1f5f9;padding:4px 10px;border-radius:6px;white-space:nowrap;">${escapeHtml(item.category_name || "Direktori")}</span>
+                    <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+                      ${renderPicPill(item.pic)}
+                      ${isAdmin ? renderAdminKebabMenu(item.id) : ""}
+                    </div>
                   </div>
-                  <h3 style="font-size:16px;font-weight:700;color:#0f172a;margin:0 0 6px;">${item.judul}</h3>
-                  <p style="font-size:13px;color:#475569;margin:0 0 16px;line-height:1.5;">${item.deskripsi || ""}</p>
+                  <h3 style="font-size:16px;font-weight:700;color:#0f172a;margin:0 0 4px;line-height:1.35;">${escapeHtml(item.judul)}</h3>
+                  <div style="font-size:11.5px;font-weight:500;color:#64748b;margin-bottom:8px;">${escapeHtml(item.badge_info || "Web Internal")}</div>
+                  <p style="font-size:13px;color:#475569;margin:0 0 16px;line-height:1.5;">${escapeHtml(item.deskripsi || "")}</p>
                 </div>
                 <div style="display:flex;gap:8px;align-items:center;">
-                  <a href="${item.url}" target="_blank" rel="noopener noreferrer" style="flex:1;text-align:center;background:#f8fafc;color:#0f172a;border:1px solid #cbd5e1;text-decoration:none;padding:9px 14px;border-radius:10px;font-size:13px;font-weight:600;">Buka Layanan &#8599;</a>
-                  <button type="button" data-copy-url="${item.url}" style="background:#f8fafc;border:1px solid #cbd5e1;color:#334155;padding:9px 12px;border-radius:10px;cursor:pointer;font-size:13px;" title="Salin URL">&#128203;</button>
-                  ${
-                    isAdmin
-                      ? `<button type="button" data-del-id="${item.id}" style="background:#fef2f2;color:#dc2626;border:1px solid #fecaca;padding:9px 12px;border-radius:10px;cursor:pointer;font-size:12px;font-weight:600;">Hapus</button>`
-                      : ""
-                  }
+                  <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" style="flex:1;text-align:center;background:#f8fafc;color:#0f172a;border:1px solid #cbd5e1;text-decoration:none;padding:9px 14px;border-radius:10px;font-size:13px;font-weight:600;">Buka Layanan &#8599;</a>
+                  <button type="button" data-copy-url="${escapeHtml(item.url)}" style="background:#f8fafc;border:1px solid #cbd5e1;color:#334155;padding:9px 12px;border-radius:10px;cursor:pointer;font-size:13px;" title="Salin URL">&#128203;</button>
                 </div>
               </div>`
               )
@@ -263,6 +385,7 @@ document.addEventListener("DOMContentLoaded", () => {
           : `<p style="color:#64748b;font-size:13px;grid-column:1/-1;">Tidak ada tautan direktori pada kategori ini.</p>`;
       }
 
+      // Copy URL button
       document.querySelectorAll("[data-copy-url]").forEach((btn) => {
         btn.onclick = () => {
           navigator.clipboard.writeText(btn.getAttribute("data-copy-url"));
@@ -272,11 +395,64 @@ document.addEventListener("DOMContentLoaded", () => {
         };
       });
 
+      // Toggle dropdown titik tiga (⋮)
+      document.querySelectorAll("[data-menu-toggle]").forEach((btn) => {
+        btn.onclick = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const id = btn.getAttribute("data-menu-toggle");
+          const targetMenu = document.getElementById(`ipds-menu-${id}`);
+          const isCurrentlyOpen = targetMenu && targetMenu.style.display === "flex";
+          closeAllCardMenus();
+          if (targetMenu && !isCurrentlyOpen) {
+            targetMenu.style.display = "flex";
+          }
+        };
+      });
+
+      // Cegah klik di dalam dropdown menutup menu sebelum tombol diklik
+      document.querySelectorAll(".ipds-card-dropdown").forEach((menu) => {
+        menu.onclick = (e) => e.stopPropagation();
+      });
+
+      // Aksi Edit Tautan -> buka kembali modal form terisi data lama
+      document.querySelectorAll("[data-edit-id]").forEach((btn) => {
+        btn.onclick = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          closeAllCardMenus();
+          const id = Number(btn.getAttribute("data-edit-id"));
+          const targetItem = allLinksCache.find((x) => Number(x.id) === id);
+          if (!targetItem) return;
+          openEditLinkModal(targetItem);
+        };
+      });
+
+      // Aksi Hapus Tautan
       document.querySelectorAll("[data-del-id]").forEach((btn) => {
-        btn.onclick = async () => {
-          if (!confirm("Hapus tautan ini dari database Supabase?")) return;
-          await fetch(`/api/portal/links/${btn.getAttribute("data-del-id")}`, { method: "DELETE" });
-          loadLinksFromSupabase();
+        btn.onclick = async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          closeAllCardMenus();
+          const id = btn.getAttribute("data-del-id");
+          const targetItem = allLinksCache.find((x) => String(x.id) === String(id));
+          const namaLink = targetItem ? `"${targetItem.judul}"` : "tautan ini";
+          if (!confirm(`Yakin ingin menghapus ${namaLink} dari database Supabase?`)) return;
+
+          const res = await fetch(`/api/portal/links/${id}`, {
+            method: "DELETE",
+            headers: {
+              "Content-Type": "application/json",
+              "x-admin-pin": getAdminPin(),
+            },
+            body: JSON.stringify({ pin: getAdminPin() }),
+          });
+          if (res.ok) {
+            loadLinksFromSupabase();
+          } else {
+            const errData = await res.json().catch(() => ({}));
+            alert(errData.error || "Gagal menghapus tautan.");
+          }
         };
       });
     }
@@ -292,29 +468,29 @@ document.addEventListener("DOMContentLoaded", () => {
         <div style="background:#fff;border-radius:16px;max-width:480px;width:100%;padding:24px;box-shadow:0 20px 40px rgba(0,0,0,0.2);">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
             <h3 id="ipds-modal-title" style="font-size:18px;font-weight:700;color:#0f172a;margin:0;">Login Admin IPDS</h3>
-            <button id="ipds-close-modal" style="background:none;border:none;font-size:22px;cursor:pointer;color:#64748b;">&times;</button>
+            <button type="button" id="ipds-close-modal" style="background:none;border:none;font-size:22px;cursor:pointer;color:#64748b;">&times;</button>
           </div>
           <div id="ipds-pin-section">
-            <p style="font-size:13px;color:#475569;margin-bottom:12px;">Masukkan PIN Admin IPDS untuk mengelola tautan (Default: <b>ipds2026</b>).</p>
+            <p style="font-size:13px;color:#475569;margin-bottom:12px;">Masukkan PIN Admin IPDS untuk mengelola, mengedit, atau menghapus tautan (Default: <b>ipds2026</b>).</p>
             <input id="ipds-pin-input" type="password" placeholder="Masukkan PIN Admin..." style="width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:12px;font-size:14px;" />
-            <button id="ipds-pin-submit" style="width:100%;background:#1d4ed8;color:#fff;border:none;padding:10px;border-radius:8px;font-weight:600;cursor:pointer;">Buka Akses Admin</button>
+            <button type="button" id="ipds-pin-submit" style="width:100%;background:#1d4ed8;color:#fff;border:none;padding:10px;border-radius:8px;font-weight:600;cursor:pointer;">Buka Akses Admin</button>
           </div>
           <form id="ipds-add-link-form" style="display:none;flex-direction:column;gap:10px;">
             <input name="judul" required placeholder="Judul Tautan (misal: Web Absensi Magang BPS)" style="padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />
-            <select name="category_id" style="padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;">
+            <select id="ipds-category-select" name="category_id" style="padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;">
               <option value="1">Aplikasi Pusat</option>
               <option value="2">Monitoring Survei</option>
-              <option value="3">Pengolahan & Publikasi</option>
-              <option value="4">SOP & Template</option>
+              <option value="3">Pengolahan &amp; Publikasi</option>
+              <option value="4">SOP &amp; Template</option>
             </select>
             <input name="url" type="url" required placeholder="https://..." style="padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />
-            <input name="pic" placeholder="PIC / Tim (misal: Tim IPDS)" style="padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />
+            <input name="pic" placeholder="PIC / Tim (misal: Tim Magang Untad)" style="padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />
             <input name="badge_info" placeholder="Info Badge (misal: 13 Kab/Kota • Aktif)" style="padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />
             <textarea name="deskripsi" rows="2" placeholder="Deskripsi singkat kegunaan link..." style="padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;"></textarea>
-            <label style="font-size:13px;color:#334155;display:flex;align-items:center;gap:8px;">
+            <label style="font-size:13px;color:#334155;display:flex;align-items:center;gap:8px;cursor:pointer;">
               <input type="checkbox" name="is_pinned" /> Sematkan di Prioritas Pekan Ini (Bagian Atas)
             </label>
-            <button type="submit" style="background:#1d4ed8;color:#fff;border:none;padding:10px;border-radius:8px;font-weight:600;cursor:pointer;margin-top:4px;">Simpan ke Database Supabase</button>
+            <button id="ipds-form-submit-btn" type="submit" style="background:#1d4ed8;color:#fff;border:none;padding:10px;border-radius:8px;font-weight:600;cursor:pointer;margin-top:4px;">Simpan ke Database Supabase</button>
           </form>
         </div>
       </div>
@@ -325,6 +501,43 @@ document.addEventListener("DOMContentLoaded", () => {
     const pinSection = document.getElementById("ipds-pin-section");
     const addForm = document.getElementById("ipds-add-link-form");
     const modalTitle = document.getElementById("ipds-modal-title");
+    const formSubmitBtn = document.getElementById("ipds-form-submit-btn");
+    const categorySelect = document.getElementById("ipds-category-select");
+
+    function syncCategoryDropdownOptions() {
+      if (!categorySelect || !categoriesCache.length) return;
+      categorySelect.innerHTML = categoriesCache
+        .map((c) => `<option value="${c.id}">${escapeHtml(c.nama)}</option>`)
+        .join("");
+    }
+
+    function openAddLinkModal() {
+      editingLinkId = null;
+      addForm.reset();
+      syncCategoryDropdownOptions();
+      modalTitle.textContent = "Tambah Tautan Baru ke PostgreSQL";
+      formSubmitBtn.textContent = "Simpan ke Database Supabase";
+      pinSection.style.display = "none";
+      addForm.style.display = "flex";
+      modal.style.display = "flex";
+    }
+
+    function openEditLinkModal(item) {
+      editingLinkId = item.id;
+      syncCategoryDropdownOptions();
+      modalTitle.textContent = "Edit Tautan Portal IPDS";
+      formSubmitBtn.textContent = "Simpan Perubahan ke Supabase";
+      addForm.elements["judul"].value = item.judul || "";
+      addForm.elements["category_id"].value = String(item.category_id || 1);
+      addForm.elements["url"].value = item.url || "";
+      addForm.elements["pic"].value = formatPicText(item.pic);
+      addForm.elements["badge_info"].value = item.badge_info || "";
+      addForm.elements["deskripsi"].value = item.deskripsi || "";
+      addForm.elements["is_pinned"].checked = Boolean(item.is_pinned);
+      pinSection.style.display = "none";
+      addForm.style.display = "flex";
+      modal.style.display = "flex";
+    }
 
     function updateAdminBtn() {
       if (adminBtn && sessionStorage.getItem(ADMIN_PIN_STORAGE) === "true") {
@@ -336,54 +549,85 @@ document.addEventListener("DOMContentLoaded", () => {
     if (adminBtn) {
       adminBtn.addEventListener("click", (e) => {
         e.preventDefault();
-        modal.style.display = "flex";
         if (sessionStorage.getItem(ADMIN_PIN_STORAGE) === "true") {
-          modalTitle.textContent = "Tambah Tautan Baru ke PostgreSQL";
-          pinSection.style.display = "none";
-          addForm.style.display = "flex";
+          openAddLinkModal();
         } else {
+          editingLinkId = null;
           modalTitle.textContent = "Login Admin IPDS";
           pinSection.style.display = "block";
           addForm.style.display = "none";
+          modal.style.display = "flex";
         }
       });
     }
 
-    document.getElementById("ipds-close-modal").onclick = () => (modal.style.display = "none");
-    document.getElementById("ipds-pin-submit").onclick = () => {
-      if (document.getElementById("ipds-pin-input").value.trim() === "ipds2026") {
+    document.getElementById("ipds-close-modal").onclick = () => {
+      editingLinkId = null;
+      modal.style.display = "none";
+    };
+
+    const handlePinUnlock = () => {
+      const enteredPin = document.getElementById("ipds-pin-input").value.trim();
+      if (enteredPin === "ipds2026") {
         sessionStorage.setItem(ADMIN_PIN_STORAGE, "true");
+        sessionStorage.setItem(ADMIN_PIN_VALUE, enteredPin);
         updateAdminBtn();
-        modalTitle.textContent = "Tambah Tautan Baru ke PostgreSQL";
-        pinSection.style.display = "none";
-        addForm.style.display = "flex";
+        openAddLinkModal();
         renderFilteredGrids();
       } else {
         alert("PIN salah! Gunakan PIN: ipds2026");
       }
     };
 
+    document.getElementById("ipds-pin-submit").onclick = handlePinUnlock;
+    document.getElementById("ipds-pin-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        handlePinUnlock();
+      }
+    });
+
     addForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = new FormData(addForm);
-      const res = await fetch("/api/portal/links", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          judul: fd.get("judul"),
-          category_id: Number(fd.get("category_id")),
-          url: fd.get("url"),
-          pic: fd.get("pic") || "Tim IPDS",
-          badge_info: fd.get("badge_info") || "Web Internal",
-          deskripsi: fd.get("deskripsi") || "",
-          is_pinned: fd.get("is_pinned") === "on",
-          pin: "ipds2026",
-        }),
-      });
-      if (res.ok) {
-        addForm.reset();
-        modal.style.display = "none";
-        loadLinksFromSupabase();
+      const isEdit = editingLinkId !== null;
+      const endpoint = isEdit ? `/api/portal/links/${editingLinkId}` : "/api/portal/links";
+      const method = isEdit ? "PUT" : "POST";
+
+      const prevBtnText = formSubmitBtn.textContent;
+      formSubmitBtn.disabled = true;
+      formSubmitBtn.textContent = "Menyimpan...";
+
+      try {
+        const res = await fetch(endpoint, {
+          method,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            judul: fd.get("judul"),
+            category_id: Number(fd.get("category_id")),
+            url: fd.get("url"),
+            pic: formatPicText(fd.get("pic")),
+            badge_info: fd.get("badge_info") || "Web Internal",
+            deskripsi: fd.get("deskripsi") || "",
+            is_pinned: fd.get("is_pinned") === "on",
+            pin: getAdminPin(),
+          }),
+        });
+
+        if (res.ok) {
+          addForm.reset();
+          editingLinkId = null;
+          modal.style.display = "none";
+          await loadLinksFromSupabase();
+        } else {
+          const errData = await res.json().catch(() => ({}));
+          alert(errData.error || "Gagal menyimpan data tautan.");
+        }
+      } catch (err) {
+        alert("Terjadi kesalahan koneksi: " + err.message);
+      } finally {
+        formSubmitBtn.disabled = false;
+        formSubmitBtn.textContent = prevBtnText;
       }
     });
 
@@ -391,7 +635,9 @@ document.addEventListener("DOMContentLoaded", () => {
       const res = await fetch("/api/portal/links");
       if (!res.ok) return;
       const data = await res.json();
+      categoriesCache = data.categories || [];
       allLinksCache = data.links || [];
+      syncCategoryDropdownOptions();
       updateCategoryButtons();
       renderFilteredGrids();
     }
@@ -704,7 +950,7 @@ document.addEventListener("DOMContentLoaded", () => {
         <div style="background:#fff;border:1px solid #cbd5e1;border-radius:16px;padding:24px;margin-bottom:20px;box-shadow:0 4px 12px rgba(15,23,42,0.03);">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px;">
             <div>
-              <span style="font-size:11px;font-weight:700;color:#7c3aed;background:#f5f3ff;padding:4px 10px;border-radius:999px;letter-spacing:0.03em;">SCIKIT-LEARN ENGINE: K-MEANS &amp; RIDGE REGRESSION</span>
+              <span style="font-size:11px;font-weight:700;color:#7c3aed;background:#f5f3ff;padding:4px 10px;border-radius:999px;letter-spacing:0.03em;">MACHINE LEARNING ENGINE: K-MEANS &amp; RIDGE REGRESSION</span>
               <h1 style="font-size:22px;font-weight:700;color:#0f172a;margin:8px 0 2px;">Analisis Spasial &amp; Prediksi Indikator 13 Kab/Kota Sulawesi Tengah</h1>
             </div>
             <div style="display:flex;gap:8px;align-items:center;">
@@ -771,7 +1017,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 </tr>
               </thead>
               <tbody id="ipds-ai-tbody">
-                <tr><td colspan="5" style="padding:14px;color:#64748b;">Menjalankan model Scikit-Learn dari server Python...</td></tr>
+                <tr><td colspan="5" style="padding:14px;color:#64748b;">Menjalankan model analitik dari server Python...</td></tr>
               </tbody>
             </table>
           </div>

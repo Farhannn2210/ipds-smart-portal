@@ -50,23 +50,24 @@ app.get("/api/portal/links", async (req, res) => {
 
 app.post("/api/portal/links", async (req, res) => {
   const { category_id, judul, deskripsi, url, pic, badge_info, is_pinned, pin } = req.body;
-  if (pin && pin !== ADMIN_PIN) {
+  if (pin !== ADMIN_PIN) {
     return res.status(401).json({ error: "PIN Admin IPDS salah!" });
   }
   if (!judul || !url) {
     return res.status(400).json({ error: "Judul dan URL wajib diisi." });
   }
   try {
+    const cleanPic = (pic || "Tim IPDS").replace(/^pic\s*:\s*/i, "").trim() || "Tim IPDS";
     const insertRes = await pool.query(
       `INSERT INTO links (category_id, judul, deskripsi, url, pic, badge_info, is_pinned)
        VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *;`,
       [
         category_id || 1,
-        judul,
-        deskripsi || "",
-        url,
-        pic || "Tim IPDS",
-        badge_info || "Web Internal",
+        judul.trim(),
+        (deskripsi || "").trim(),
+        url.trim(),
+        cleanPic,
+        (badge_info || "Web Internal").trim(),
         Boolean(is_pinned),
       ]
     );
@@ -76,7 +77,52 @@ app.post("/api/portal/links", async (req, res) => {
   }
 });
 
+app.put("/api/portal/links/:id", async (req, res) => {
+  const { category_id, judul, deskripsi, url, pic, badge_info, is_pinned, pin } = req.body;
+  if (pin !== ADMIN_PIN) {
+    return res.status(401).json({ error: "Akses ditolak! PIN Admin IPDS salah." });
+  }
+  if (!judul || !url) {
+    return res.status(400).json({ error: "Judul dan URL wajib diisi." });
+  }
+  try {
+    const cleanPic = (pic || "Tim IPDS").replace(/^pic\s*:\s*/i, "").trim() || "Tim IPDS";
+    const updateRes = await pool.query(
+      `UPDATE links
+       SET category_id = $1,
+           judul = $2,
+           deskripsi = $3,
+           url = $4,
+           pic = $5,
+           badge_info = $6,
+           is_pinned = $7
+       WHERE id = $8
+       RETURNING *;`,
+      [
+        category_id || 1,
+        judul.trim(),
+        (deskripsi || "").trim(),
+        url.trim(),
+        cleanPic,
+        (badge_info || "Web Internal").trim(),
+        Boolean(is_pinned),
+        req.params.id,
+      ]
+    );
+    if (updateRes.rowCount === 0) {
+      return res.status(404).json({ error: "Tautan tidak ditemukan." });
+    }
+    res.json({ message: "Tautan berhasil diperbarui", data: updateRes.rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: "Gagal memperbarui tautan", detail: err.message });
+  }
+});
+
 app.delete("/api/portal/links/:id", async (req, res) => {
+  const pin = req.headers["x-admin-pin"] || req.body?.pin || req.query?.pin;
+  if (pin !== ADMIN_PIN) {
+    return res.status(401).json({ error: "Akses ditolak! PIN Admin IPDS salah." });
+  }
   try {
     await pool.query("DELETE FROM links WHERE id = $1;", [req.params.id]);
     res.json({ message: "Link berhasil dihapus" });
